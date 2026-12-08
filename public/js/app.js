@@ -594,6 +594,8 @@ function renderSheet(root) {
       <span class="save-state" id="save-state">${icon('cloud')} All changes saved</span>
       <button class="btn btn-primary" id="sh-add">${icon('plus')} Add student</button>
     </div>
+    <div class="entry-tip">${icon('edit')}<span><b>How to enter grades:</b> <span class="tip-desk">click any score box and type the score, or click <b>Grades</b> beside a student to fill in all their scores at once.</span><span class="tip-mob">tap a student, then type each score. Use <b>Next student</b> to move down the list.</span> Everything saves automatically.</span></div>
+    <div class="mobile-list" id="mobile-list"></div>
     <div class="sheet-wrap" id="sheet-wrap"></div>
     <div class="sheet-hint">
       <span>${icon('keyboard')} <span class="kbd">↑</span><span class="kbd">↓</span><span class="kbd">Enter</span> move between rows · <span class="kbd">←</span><span class="kbd">→</span> move across</span>
@@ -640,6 +642,16 @@ function drawTable() {
     <tfoot><tr><td class="stick c-no"></td><td class="stick c-sr"></td><td class="stick c-name" style="padding-left:12px">Class average · ${st.graded}/${st.count} graded</td>
       ${cfg.categories.map((c, ci) => c.items.map((it) => { const v = cls.students.map((s) => toNum(s.scores[it.id])).filter((x) => x !== null); return `<td>${v.length ? fmt(v.reduce((a, b) => a + b, 0) / v.length, 1) : ''}</td>`; }).join('') + `<td class="calc">${fmt(st.categoryAverages[ci].average)}</td><td class="calc"></td>`).join('')}
       <td class="c-end r-final">${fmt(st.average)}</td><td class="c-end r-eq"></td><td class="c-end r-rm">${pct(st.passRate)} pass</td></tr></tfoot>`;
+  $('#mobile-list').innerHTML = rows.map(({ s, r }) => `
+    <button class="m-card" data-open="${s.id}">
+      <span class="avatar" style="background:${esc(cls.data.color)}">${esc(initials(s.name))}</span>
+      <span class="m-main"><b>${esc(s.name)}</b><small>${esc(s.sr_code || 'No SR-code')} · ${r.filledItems}/${r.totalItems} scores</small>
+        <span class="progress"><i style="width:${r.progress * 100}%;background:${esc(cls.data.color)}"></i></span></span>
+      <span class="m-res"><b style="${r.status === 'failed' || r.status === 'at-risk' ? 'color:var(--danger)' : ''}">${r.percent === null ? '—' : fmt(r.percent, 1) + '%'}</b><span class="grade-pill ${gradeClass(r.equivalent)}">${r.equivalent === null ? '—' : r.equivalent.toFixed(2)}</span></span>
+      <span class="m-cta">${icon('edit')} Enter grades</span>
+    </button>`).join('') + `<button class="btn btn-block" id="m-add">${icon('plus')} Add student</button>`;
+  $('#m-add').onclick = () => addStudentModal();
+  $$('#mobile-list [data-open]').forEach((b) => (b.onclick = () => openStudent(cls.students.find((x) => x.id === Number(b.dataset.open)))));
   $('#sheet-wrap').innerHTML = `<table class="sheet">${head}<tbody>${body || `<tr><td colspan="${colCount}"><div class="empty-state">${icon('users')}<b>${cls.students.length ? 'No students match' : 'No students yet'}</b>${cls.students.length ? 'Try a different search or filter.' : 'Add students one by one or import an Excel roster.'}</div></td></tr>`}
     <tr class="add-row"><td class="stick c-no"></td><td class="stick c-sr"></td><td class="stick c-name" style="padding:0"><button id="add-inline">${icon('plus')} Add student</button></td><td colspan="${colCount - 6}"></td><td class="c-end r-final"></td><td class="c-end r-eq"></td><td class="c-end r-rm"></td></tr></tbody>${foot}</table>`;
   $('#add-inline').onclick = () => addStudentModal();
@@ -655,7 +667,7 @@ function rowHTML(s, r, idx) {
       const n = toNum(v);
       const p = n === null ? null : (n / it.max) * 100;
       const cl = n !== null && n > it.max ? 'bad' : p !== null && !c.transmute && p < cfg.passing ? 'low' : '';
-      return `<td><input data-item="${it.id}" data-max="${it.max}" inputmode="decimal" value="${isBlank(v) ? '' : esc(v)}" class="${cl}" aria-label="${esc(s.name)} ${esc(it.label)}" /></td>`;
+      return `<td><input data-item="${it.id}" data-max="${it.max}" inputmode="decimal" enterkeyhint="next" placeholder="·" value="${isBlank(v) ? '' : esc(v)}" class="${cl}" aria-label="${esc(s.name)} ${esc(it.label)}" /></td>`;
     }).join('');
     return `${inputs}<td class="calc ${cr.average !== null && cr.average < cfg.passing ? 'fail' : ''}" data-cat="${c.id}">${fmt(cr.average)}</td><td class="calc w" data-catw="${c.id}">${fmt(cr.weighted)}</td>`;
   }).join('');
@@ -663,7 +675,7 @@ function rowHTML(s, r, idx) {
     <td class="stick c-no">${idx + 1}</td>
     <td class="stick c-sr"><input data-field="sr_code" value="${esc(s.sr_code)}" placeholder="—" aria-label="SR-code" /></td>
     <td class="stick c-name"><div class="nm"><span class="avatar" style="width:26px;height:26px;border-radius:8px;font-size:10px;background:${esc(cls.data.color)}">${esc(initials(s.name))}</span><button data-open="${s.id}" title="Open student">${esc(s.name)}</button>
-      <span class="row-act"><button class="btn btn-ghost btn-sm btn-icon" data-rowmenu="${s.id}" aria-label="Row actions">${icon('more')}</button></span></div></td>
+      <button class="btn btn-sm enter-btn" data-open="${s.id}" title="Enter scores">${icon('edit')}<span>Grades</span></button><span class="row-act"><button class="btn btn-ghost btn-sm btn-icon" data-rowmenu="${s.id}" aria-label="Row actions">${icon('more')}</button></span></div></td>
     ${cells}
     ${resultCells(r)}
   </tr>`;
@@ -688,7 +700,7 @@ function bindSheet() {
       queueSave(s.id, { [inp.dataset.field]: inp.value });
       return;
     }
-    const raw = inp.value.trim();
+    const raw = inp.value.trim().replace(',', '.');
     const n = raw === '' ? null : Number(raw);
     const invalid = raw !== '' && (!Number.isFinite(n) || n < 0);
     const over = Number.isFinite(n) && n > Number(inp.dataset.max);
@@ -696,9 +708,7 @@ function bindSheet() {
     if (invalid) return;
     if (n === null) delete s.scores[inp.dataset.item];
     else s.scores[inp.dataset.item] = n;
-    const pend = cls.pending.get(s.id) || {};
-    pend.scores = { ...(pend.scores || {}), [inp.dataset.item]: n };
-    queueSave(s.id, pend);
+    queueSave(s.id, { scores: { [inp.dataset.item]: n } });
     refreshRow(tr, s);
   });
   table.addEventListener('focusin', (e) => {
@@ -773,9 +783,11 @@ function setSaveState(s) {
     : s === 'error' ? `${icon('alert')} Not saved — retrying` : `${icon('cloud')} All changes saved`;
 }
 
-function queueSave(id, patch) {
+const saveCallbacks = [];
+function queueSave(id, patch, onSaved) {
   const cur = cls.pending.get(id) || {};
   cls.pending.set(id, { ...cur, ...patch, scores: { ...(cur.scores || {}), ...(patch.scores || {}) } });
+  if (onSaved) saveCallbacks.push(onSaved);
   setSaveState('saving');
   flushSaves();
 }
@@ -790,7 +802,7 @@ const flushSaves = debounce(async () => {
       return api(`/students/${id}`, { method: 'PATCH', body });
     }));
     if (!touched && cls.data) { touched = true; api(`/classes/${cls.data.id}/touch`, { method: 'POST' }).catch(() => {}); setTimeout(() => (touched = false), 60000); }
-    if (!cls.pending.size) setSaveState('saved');
+    if (!cls.pending.size) { setSaveState('saved'); saveCallbacks.splice(0).forEach((f) => f()); }
   } catch {
     for (const [id, p] of entries) if (!cls.pending.has(id)) cls.pending.set(id, p);
     setSaveState('error');
@@ -853,50 +865,89 @@ function editStudentModal(s) {
 // ---------------------------------------------------------------------------
 // Student drawer
 // ---------------------------------------------------------------------------
-function openStudent(s) {
+function studentSummaryHTML(s) {
   const cfg = cls.data.config;
   const r = computeStudent(cfg, s.scores);
   const need = neededToPass(cfg, s.scores);
   const st = classStats(cfg, cls.students);
   const ranked = st.results.map((x, i) => ({ p: x.percent, id: cls.students[i].id })).filter((x) => x.p !== null).sort((a, b) => b.p - a.p);
   const rank = ranked.findIndex((x) => x.id === s.id) + 1;
-  const pctVal = r.percent ?? 0;
   const color = r.status === 'failed' || r.status === 'at-risk' ? '#e11d2a' : r.status === 'empty' ? '#a8a29e' : '#16a34a';
   const C = 2 * Math.PI * 50;
   let callout = '';
-  if (r.status === 'empty') callout = `<div class="callout info">${icon('info')}<div><b>No scores yet</b><p>Enter scores in the gradebook to see this student's standing.</p></div></div>`;
+  if (r.status === 'empty') callout = `<div class="callout info">${icon('info')}<div><b>No scores yet</b><p>Type scores in the boxes below — they save automatically.</p></div></div>`;
   else if (need?.secured) callout = `<div class="callout ok">${icon('trophy')}<div><b>Passing is secured</b><p>Even with zero on the remaining items, this student passes.</p></div></div>`;
   else if (need?.impossible) callout = `<div class="callout bad">${icon('alert')}<div><b>Cannot reach ${cfg.passing}% anymore</b><p>Even perfect scores on the remaining items won't reach the passing mark. Consider intervention.</p></div></div>`;
   else if (need?.needed !== undefined) callout = `<div class="callout ${need.needed > 85 ? 'warn' : 'info'}">${icon('target')}<div><b>Needs an average of ${need.needed}% on the ${need.items} remaining item${need.items === 1 ? '' : 's'}</b><p>That's what it takes to finish at ${cfg.passing}% or higher.</p></div></div>`;
   else if (r.status === 'failed') callout = `<div class="callout bad">${icon('alert')}<div><b>Failed</b><p>Final grade is below the ${cfg.passing}% passing mark.</p></div></div>`;
   else callout = `<div class="callout ok">${icon('checkCircle')}<div><b>Passed</b><p>All items graded — final standing is passing.</p></div></div>`;
-
-  const d = drawer(`
-    <div class="drawer-head"><span class="avatar" style="width:48px;height:48px;border-radius:14px;font-size:16px;background:${esc(cls.data.color)}">${esc(initials(s.name))}</span>
-      <div style="min-width:0"><h2>${esc(s.name)}</h2><div class="muted" style="font-size:13px">${esc(s.sr_code || 'No SR-code')} · ${esc(cls.data.section)}</div></div>
-      <button class="btn btn-ghost btn-icon close" data-close aria-label="Close">${icon('x')}</button></div>
-    <div class="drawer-body">
+  const off = C * (1 - Math.min(100, r.percent ?? 0) / 100);
+  return `
       <div class="ring-wrap">
-        <div class="ring"><svg viewBox="0 0 116 116"><circle cx="58" cy="58" r="50" fill="none" stroke="var(--surface-3)" stroke-width="12"/><circle cx="58" cy="58" r="50" fill="none" stroke="${color}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C}" id="ring-arc" style="transition:stroke-dashoffset 1s var(--ease)"/></svg>
+        <div class="ring"><svg viewBox="0 0 116 116"><circle cx="58" cy="58" r="50" fill="none" stroke="var(--surface-3)" stroke-width="12"/><circle cx="58" cy="58" r="50" fill="none" stroke="${color}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${off}" style="transition:stroke-dashoffset .6s var(--ease),stroke .3s"/></svg>
           <div class="ring-txt"><div><b>${fmt(r.percent, 1)}</b><small>FINAL %</small></div></div></div>
         <div class="stack" style="gap:8px">
           <div class="row"><span class="grade-pill ${gradeClass(r.equivalent)}" style="font-size:18px;height:36px;min-width:64px">${r.equivalent === null ? '—' : r.equivalent.toFixed(2)}</span><span class="badge ${r.status}">${STATUS_LABEL[r.status]}</span></div>
           <div class="muted" style="font-size:13px">${rank ? `Rank <b style="color:var(--text)">#${rank}</b> of ${ranked.length}` : 'Not ranked yet'} · ${Math.round(r.progress * 100)}% graded</div>
-          <div class="progress" style="width:180px"><i style="width:${r.progress * 100}%"></i></div>
+          <div class="progress" style="width:min(180px,100%)"><i style="width:${r.progress * 100}%"></i></div>
         </div>
       </div>
       ${callout}
       <div><div class="eyebrow">Category breakdown</div><div class="bars">
         ${cfg.categories.map((c, i) => { const v = r.categories[i].average; const bad = v !== null && v < cfg.passing; return `<div class="bar-row"><span>${esc(c.name)} <span class="faint">${round2(c.weight)}%</span></span><span class="track"><i style="width:${Math.min(100, v ?? 0)}%;background:${bad ? '#e11d2a' : esc(cls.data.color)}"></i><span class="pass-line" style="left:${cfg.passing}%"></span></span><span class="v" style="${bad ? 'color:var(--danger)' : ''}">${fmt(v, 1)}</span></div>`; }).join('')}
-      </div></div>
-      <div><div class="eyebrow">All scores</div>
-        <table class="score-table"><thead><tr><th>Item</th><th>Score</th><th>%</th></tr></thead><tbody>
-        ${cfg.categories.map((c) => c.items.map((it) => { const n = toNum(s.scores[it.id]); const p = n === null ? null : c.transmute ? (n / it.max) * 62.5 + 37.5 : (n / it.max) * 100; return `<tr><td><b>${esc(it.label)}</b> <span class="faint">${esc(c.name)}</span></td><td>${n === null ? '<span class="faint">—</span>' : `${n} / ${it.max}`}</td><td style="${p !== null && p < cfg.passing ? 'color:var(--danger);font-weight:700' : 'font-weight:700'}">${fmt(p, 1)}</td></tr>`; }).join('')).join('')}
-        </tbody></table></div>
+      </div></div>`;
+}
+
+function openStudent(s) {
+  const cfg = cls.data.config;
+  const order = visibleStudents().map((x) => x.s);
+  const pos = order.findIndex((x) => x.id === s.id);
+  const prev = order[pos - 1];
+  const next = order[pos + 1];
+  const d = drawer(`
+    <div class="drawer-head"><span class="avatar" style="width:48px;height:48px;border-radius:14px;font-size:16px;background:${esc(cls.data.color)}">${esc(initials(s.name))}</span>
+      <div style="min-width:0"><h2>${esc(s.name)}</h2><div class="muted" style="font-size:13px">${esc(s.sr_code || 'No SR-code')} · ${esc(cls.data.section)}</div></div>
+      <button class="btn btn-ghost btn-icon close" data-close aria-label="Close">${icon('x')}</button></div>
+    <div class="drawer-body">
+      <div class="score-entry">
+        <div class="row" style="justify-content:space-between"><div class="eyebrow" style="margin:0">${icon('edit')} Enter scores</div><span class="save-state saved" id="d-save">${icon('cloud')} Saved</span></div>
+        ${cfg.categories.map((c) => `
+          <div class="se-cat"><div class="se-head"><b>${esc(c.name)}</b><span class="faint">${round2(c.weight)}%${c.transmute ? ' · transmuted' : ''}</span></div>
+            <div class="se-grid">${c.items.map((it) => `<label class="se-item"><span>${esc(it.label)}</span><div class="se-box"><input class="input" data-item="${it.id}" data-max="${it.max}" inputmode="decimal" enterkeyhint="next" placeholder="—" value="${isBlank(s.scores[it.id]) ? '' : esc(s.scores[it.id])}" /><em>/ ${it.max}</em></div></label>`).join('')}</div></div>`).join('')}
+      </div>
+      <div id="st-summary" class="stack" style="gap:18px">${studentSummaryHTML(s)}</div>
       <label class="field"><span>Notes</span><textarea class="input" id="st-notes" placeholder="Private notes about this student…">${esc(s.notes || '')}</textarea><small id="notes-state">Saved automatically</small></label>
       <div class="row"><button class="btn" id="st-edit">${icon('edit')} Edit details</button></div>
+    </div>
+    <div class="drawer-foot">
+      <button class="btn" id="st-prev" ${prev ? '' : 'disabled'}>${icon('chevron', 'flip')} Previous</button>
+      <span class="faint" style="font-size:12.5px;font-weight:600">${pos + 1} of ${order.length}</span>
+      <button class="btn btn-primary" id="st-next" ${next ? '' : 'disabled'}>Next student ${icon('chevron')}</button>
     </div>`);
-  requestAnimationFrame(() => setTimeout(() => { const a = $('#ring-arc', d); if (a) a.style.strokeDashoffset = C * (1 - Math.min(100, pctVal) / 100); }, 30));
+  const refresh = debounce(() => { $('#st-summary', d).innerHTML = studentSummaryHTML(s); }, 150);
+  const inputs = $$('.se-box input', d);
+  inputs.forEach((inp, i) => {
+    inp.addEventListener('focus', () => inp.select());
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); const n = inputs[i + 1]; if (n) n.focus(); else inp.blur(); }
+    });
+    inp.addEventListener('input', () => {
+      const raw = inp.value.trim().replace(',', '.');
+      const n = raw === '' ? null : Number(raw);
+      const invalid = raw !== '' && (!Number.isFinite(n) || n < 0);
+      const over = Number.isFinite(n) && n > Number(inp.dataset.max);
+      inp.classList.toggle('bad', invalid || over);
+      if (invalid) return;
+      if (n === null) delete s.scores[inp.dataset.item];
+      else s.scores[inp.dataset.item] = n;
+      const ds = $('#d-save', d);
+      ds.className = 'save-state saving';
+      ds.textContent = 'Saving…';
+      queueSave(s.id, { scores: { [inp.dataset.item]: n } }, () => { ds.className = 'save-state saved'; ds.innerHTML = `${icon('cloud')} Saved`; });
+      refresh();
+    });
+  });
+  if (!Object.keys(s.scores).length) setTimeout(() => inputs[0]?.focus(), 350);
   $('#st-notes', d).oninput = debounce(async (e) => {
     $('#notes-state', d).textContent = 'Saving…';
     await api(`/students/${s.id}`, { method: 'PATCH', body: { notes: e.target.value } });
@@ -904,6 +955,8 @@ function openStudent(s) {
     $('#notes-state', d).textContent = 'Saved';
   }, 600);
   $('#st-edit', d).onclick = () => editStudentModal(s);
+  if (prev) $('#st-prev', d).onclick = () => openStudent(prev);
+  if (next) $('#st-next', d).onclick = () => openStudent(next);
 }
 
 // ---------------------------------------------------------------------------

@@ -566,3 +566,67 @@ table.sheet { border-collapse: separate; border-spacing: 0; width: max-content; 
 .hero-art svg { width: 100%; height: auto; }
 .sheet thead tr:nth-child(1) th.stick { color: var(--text-2); font-size: 12px; text-transform: none; letter-spacing: 0; }
 .print-doc { min-height: calc(100vh - 63px); }
+
+/* ---------- grade entry ---------- */
+.entry-tip { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--primary-soft); color: var(--text); font-size: 13px; margin-bottom: 12px; border: 1px solid color-mix(in srgb, var(--primary) 20%, transparent); }
+.entry-tip svg { width: 18px; height: 18px; color: var(--primary-text); flex: none; margin-top: 1px; }
+.sheet tbody td input:not([data-field]) { background: color-mix(in srgb, var(--surface-3) 55%, transparent); border-radius: 6px; width: 52px; height: 28px; margin: 4px 3px; cursor: text; }
+.sheet tbody td input:not([data-field]):hover { background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.sheet td input::placeholder { color: var(--text-3); opacity: .6; }
+.sheet .enter-btn { height: 26px; padding: 0 8px; font-size: 11.5px; gap: 4px; flex: none; }
+.sheet .enter-btn svg { width: 13px; height: 13px; }
+.score-entry { display: grid; gap: 12px; padding: 16px; border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--surface-2); }
+.se-cat { display: grid; gap: 8px; }
+.se-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; }
+.se-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.se-item { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: var(--text-2); }
+.se-box { position: relative; }
+.se-box .input { height: 46px; font-size: 18px; font-weight: 700; padding-right: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+.se-box .input.bad { border-color: var(--danger); color: var(--danger); background: var(--danger-bg); }
+.se-box em { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; font-size: 12px; color: var(--text-3); font-weight: 600; pointer-events: none; }
+.drawer-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--border); background: var(--surface); }
+svg.flip { transform: rotate(180deg); }
+@media (max-width: 960px) {
+  .sheet td input, .input, select.input, textarea.input { font-size: 16px; }
+  .sheet tbody td input:not([data-field]) { width: 56px; height: 34px; }
+  .drawer-body { padding: 16px; }
+  .drawer-head, .drawer-foot { padding: 14px 16px; }
+  .class-hero { padding: 20px; }
+  .class-hero h1 { font-size: 24px; }
+  .toolbar .seg { overflow-x: auto; max-width: 100%; }
+  .toolbar .spacer { display: none; }
+  .bar-row { grid-template-columns: 100px 1fr 44px; }
+}
+
+/* ---------- mobile gradebook ---------- */
+.mobile-list, .tip-mob { display: none; }
+.m-card { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: 'av main res' 'cta cta cta'; gap: 10px 12px; align-items: center; width: 100%; text-align: left; padding: 14px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow-sm); cursor: pointer; }
+.m-card:active { transform: scale(.99); }
+.m-card .avatar { grid-area: av; }
+.m-card .m-main { grid-area: main; min-width: 0; display: grid; gap: 4px; }
+.m-card .m-main b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14.5px; }
+.m-card .m-main small { color: var(--text-3); font-size: 12px; font-weight: 600; }
+.m-card .m-res { grid-area: res; display: grid; justify-items: end; gap: 4px; }
+.m-card .m-res b { font-size: 15px; }
+.m-card .m-cta { grid-area: cta; display: flex; align-items: center; justify-content: center; gap: 8px; height: 42px; border-radius: 11px; background: var(--primary); color: #fff; font-weight: 700; font-size: 14px; }
+.m-card .m-cta svg { width: 16px; height: 16px; }
+@media (max-width: 760px) {
+  .sheet-wrap, .sheet-hint, .tip-desk, #sh-add, #sh-sort { display: none !important; }
+  .mobile-list { display: grid; gap: 10px; }
+  .tip-mob { display: inline; }
+  .class-hero .meta span:nth-child(n+3) { display: none; }
+  .class-hero .hero-actions .btn { height: 34px; padding: 0 10px; font-size: 12.5px; }
+  .hero-stats { grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+  .hero-stats div { padding: 8px 10px; border-radius: 12px; }
+  .hero-stats div:nth-child(n+4) { display: none; }
+  .hero-stats b { font-size: 18px; }
+  .hero-stats span { font-size: 9.5px; }
+  .tabs a { padding: 10px; font-size: 13px; white-space: nowrap; }
+  .tabs { overflow-x: auto; }
+  .toolbar .input-group { order: -1; }
+  .drawer { width: 100vw; }
+}
+@media (min-width: 761px) and (max-width: 960px) {
+  .sheet .c-end { position: static; }
+}
+@media (min-width: 961px) { .sheet .c-name { min-width: 300px; max-width: 320px; } }
