@@ -1,19 +1,21 @@
 {
-  "name": "tindarhan-pos",
-  "version": "1.0.0",
-  "description": "TinDARhan POS — DAR Batangas point-of-sale system with PostgreSQL backend",
-  "main": "server.js",
+  "name": "spartan-grading-system",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Spartan Grading System — a modern class record and grading platform",
+  "type": "module",
+  "main": "server/index.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "dev": "node --watch --disable-warning=ExperimentalWarning server/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.13"
   },
   "dependencies": {
-    "express": "^4.19.2",
-    "pg": "^8.12.0",
-    "bcryptjs": "^2.4.3",
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.5"
+    "chart.js": "^4.6.3",
+    "exceljs": "^4.4.0",
+    "express": "^4.22.3"
   }
 }

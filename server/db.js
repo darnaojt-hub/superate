@@ -1,166 +1,119 @@
-/**
- * db.js
- * PostgreSQL connection pool + schema bootstrap + seed data.
- * Reads DATABASE_URL from the environment (Railway sets this
- * automatically once a PostgreSQL database is attached to the project).
- */
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { defaultConfig } from '../public/js/grading.js';
 
-const { Pool } = require('pg');
-const bcrypt = require('bcryptjs');
+const DATA_DIR = process.env.DATA_DIR || (fs.existsSync('/data') ? '/data' : path.resolve('data'));
+fs.mkdirSync(DATA_DIR, { recursive: true });
+export const DB_PATH = path.join(DATA_DIR, 'grading.db');
 
-if (!process.env.DATABASE_URL) {
-  console.error('\n[FATAL] DATABASE_URL is not set.');
-  console.error('On Railway: open your project -> "New" -> "Database" -> "Add PostgreSQL".');
-  console.error('Railway will inject DATABASE_URL into this service automatically once');
-  console.error('the Postgres service and this app are in the same project.\n');
-}
+export const db = new DatabaseSync(DB_PATH);
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: process.env.DATABASE_URL && process.env.DATABASE_URL.includes('railway')
-    ? { rejectUnauthorized: false }
-    : (process.env.PGSSLMODE === 'disable' ? false : { rejectUnauthorized: false }),
-});
-
-pool.on('error', (err) => {
-  console.error('Unexpected PostgreSQL pool error:', err);
-});
-
-const SCHEMA_SQL = `
-CREATE TABLE IF NOT EXISTS items (
-  id               TEXT PRIMARY KEY,
-  name             TEXT NOT NULL,
-  farm             TEXT DEFAULT '',
-  image            TEXT DEFAULT '',
-  price            NUMERIC(12,2) NOT NULL DEFAULT 0,
-  stock            INTEGER NOT NULL DEFAULT 0,
-  low_stock_threshold INTEGER NOT NULL DEFAULT 5,
-  date_added       TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
--- Migration for databases created before the "farm" column existed.
-ALTER TABLE items ADD COLUMN IF NOT EXISTS farm TEXT DEFAULT '';
-
-CREATE TABLE IF NOT EXISTS sales (
-  id               TEXT PRIMARY KEY,
-  datetime         TIMESTAMPTZ NOT NULL DEFAULT now(),
-  cashier          TEXT NOT NULL DEFAULT 'Unassigned',
-  payment_method   TEXT NOT NULL DEFAULT 'Cash',
-  customer_name    TEXT DEFAULT '',
-  total            NUMERIC(12,2) NOT NULL DEFAULT 0,
-  amount_paid      NUMERIC(12,2) NOT NULL DEFAULT 0,
-  change            NUMERIC(12,2) NOT NULL DEFAULT 0,
-  is_settled       BOOLEAN NOT NULL DEFAULT true,
-  settled_at       TIMESTAMPTZ
-);
-
--- Migration for databases created before settlement tracking ("mark
--- Pay Later as paid") existed. Backfill based on payment_method rather
--- than defaulting everyone to true, so sales that were already sitting
--- unpaid as Pay Later don't get silently marked settled on the next deploy.
-ALTER TABLE sales ADD COLUMN IF NOT EXISTS is_settled BOOLEAN;
-ALTER TABLE sales ADD COLUMN IF NOT EXISTS settled_at TIMESTAMPTZ;
-UPDATE sales SET is_settled = (payment_method <> 'Pay Later') WHERE is_settled IS NULL;
-ALTER TABLE sales ALTER COLUMN is_settled SET DEFAULT true;
-ALTER TABLE sales ALTER COLUMN is_settled SET NOT NULL;
-
--- Migration: records how a settled Pay Later balance was actually
--- collected ('Cash' or 'GCash'), so it can be folded into the Cash Flow /
--- Sales Monitoring totals in the Excel export instead of vanishing from
--- both buckets once paid. NULL means either still pending, or settled
--- before this column existed.
-ALTER TABLE sales ADD COLUMN IF NOT EXISTS settled_method TEXT;
-
--- Migration for databases created before "customer_name" (Pay Later) existed.
-ALTER TABLE sales ADD COLUMN IF NOT EXISTS customer_name TEXT DEFAULT '';
-
-CREATE TABLE IF NOT EXISTS sale_items (
-  id               SERIAL PRIMARY KEY,
-  sale_id          TEXT NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
-  item_id          TEXT,
-  name             TEXT NOT NULL,
-  price            NUMERIC(12,2) NOT NULL,
-  qty              INTEGER NOT NULL,
-  subtotal         NUMERIC(12,2) NOT NULL
-);
-
+db.exec(`
 CREATE TABLE IF NOT EXISTS users (
-  username         TEXT PRIMARY KEY,
-  password_hash    TEXT NOT NULL
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'faculty',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
-
-CREATE TABLE IF NOT EXISTS settings (
-  key              TEXT PRIMARY KEY,
-  value            TEXT
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS classes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL,
+  section TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '',
+  instructor TEXT NOT NULL DEFAULT '',
+  term TEXT NOT NULL DEFAULT '',
+  schedule TEXT NOT NULL DEFAULT '',
+  color TEXT NOT NULL DEFAULT '#e11d2a',
+  config TEXT NOT NULL,
+  archived INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS students (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  sr_code TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  scores TEXT NOT NULL DEFAULT '{}',
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_students_class ON students(class_id);
+CREATE TABLE IF NOT EXISTS activity (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_name TEXT NOT NULL,
+  class_id INTEGER,
+  action TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+`);
 
-CREATE INDEX IF NOT EXISTS idx_sales_datetime ON sales(datetime);
-CREATE INDEX IF NOT EXISTS idx_sale_items_sale_id ON sale_items(sale_id);
-CREATE INDEX IF NOT EXISTS idx_items_date_added ON items(date_added);
-`;
-
-const SEED_ITEMS = [
-  ['Banana Chips', 'Lipa ARBO Producers', 60, 40, 10],
-  ['Rice Chips (Ampao)', 'Malvar Farmers ARBO', 55, 35, 10],
-  ['Boiled Peanuts', 'Sto. Tomas Growers ARBO', 45, 30, 8],
-  ['Calamansi Juice Concentrate', 'Rosario Citrus ARBO', 90, 25, 5],
-  ['Batangas Kapeng Barako', 'Lipa Barako Growers ARBO', 150, 20, 5],
-  ['Pure Honey (Bottle)', 'Ibaan Beekeepers ARBO', 180, 18, 4],
-  ['Turmeric Powder (Dilaw)', 'San Jose Herb Growers ARBO', 70, 22, 5],
-  ['Spiced Vinegar', 'Taal Food Processors ARBO', 65, 28, 6],
-  ['Batangas Lambanog', 'Lian Coconut Farmers ARBO', 220, 15, 3],
-  ['Coco Jam (Minatamis)', 'Lian Coconut Farmers ARBO', 95, 20, 5],
-  ['Bagoong / Sardines Pack', 'Nasugbu Fisherfolk ARBO', 85, 24, 6],
-  ['Woven Souvenir Item', 'Padre Garcia Weavers ARBO', 120, 12, 3],
-];
-
-function nextItemId(seq) {
-  return 'ITM' + String(seq).padStart(4, '0');
+export function hashPassword(pw) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(pw, salt, 64).toString('hex');
+  return `scrypt$${salt}$${hash}`;
 }
-function nextSaleId(seq) {
-  return 'SALE' + String(seq).padStart(5, '0');
+
+export function verifyPassword(pw, stored) {
+  const [, salt, hash] = String(stored).split('$');
+  if (!salt || !hash) return false;
+  const test = crypto.scryptSync(pw, salt, 64);
+  const known = Buffer.from(hash, 'hex');
+  return known.length === test.length && crypto.timingSafeEqual(known, test);
 }
 
-async function initSchema() {
-  const client = await pool.connect();
-  try {
-    await client.query(SCHEMA_SQL);
+export function logActivity(user, action, detail = '', classId = null) {
+  db.prepare('INSERT INTO activity (user_name, class_id, action, detail) VALUES (?,?,?,?)').run(
+    user?.name || user?.username || 'system',
+    classId,
+    action,
+    detail,
+  );
+}
 
-    // Seed default login (DAR / TINDAHAN) if no users exist yet.
-    const { rows: userRows } = await client.query('SELECT COUNT(*)::int AS n FROM users');
-    if (userRows[0].n === 0) {
-      const hash = await bcrypt.hash('TINDAHAN', 10);
-      await client.query(
-        'INSERT INTO users (username, password_hash) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-        ['DAR', hash]
-      );
-      console.log('Seeded default login user "DAR".');
-    }
-
-    // Seed sample inventory only if the table is empty.
-    const { rows: itemRows } = await client.query('SELECT COUNT(*)::int AS n FROM items');
-    if (itemRows[0].n === 0) {
-      let seq = 1;
-      for (const [name, farm, price, stock, low] of SEED_ITEMS) {
-        const id = nextItemId(seq++);
-        await client.query(
-          `INSERT INTO items (id, name, farm, image, price, stock, low_stock_threshold, date_added)
-           VALUES ($1, $2, $3, '', $4, $5, $6, now())`,
-          [id, name, farm, price, stock, low]
-        );
-      }
-      // Keep the shared id counter (used by POST /api/items) in sync so the
-      // next item added through the app doesn't collide with a seeded id.
-      await client.query(
-        `INSERT INTO settings (key, value) VALUES ('item_seq', $1)
-         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-        [String(SEED_ITEMS.length)]
-      );
-      console.log(`Seeded ${SEED_ITEMS.length} starter inventory items.`);
-    }
-  } finally {
-    client.release();
+function seed() {
+  const users = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
+  if (!users) {
+    const ins = db.prepare('INSERT INTO users (username, name, password_hash, role) VALUES (?,?,?,?)');
+    ins.run('james', 'John James Martinez', hashPassword('james'), 'admin');
+    ins.run('russell', 'Russell Jun Casas', hashPassword('russell'), 'admin');
+    ins.run('rieven', 'Rieven Earl Saguit', hashPassword('rieven'), 'admin');
+  }
+  const classes = db.prepare('SELECT COUNT(*) AS n FROM classes').get().n;
+  if (!classes) {
+    const cfg = JSON.stringify(defaultConfig());
+    const insC = db.prepare(
+      'INSERT INTO classes (code, section, title, instructor, term, schedule, color, config) VALUES (?,?,?,?,?,?,?,?)',
+    );
+    const insS = db.prepare('INSERT INTO students (class_id, sr_code, name, scores) VALUES (?,?,?,?)');
+    const c1 = insC.run('CPT 112', 'CPET 1201', 'Computer Programming', 'Mhel V. Anacio', '2nd Semester, AY 2025–2026', 'MWF 10:00–11:30', '#e11d2a', cfg).lastInsertRowid;
+    const roster1 = [
+      ['23-38840', 'Manalo, Weisly I.', { a1: 20, a2: 50, a3: 60, pvr1: 70, pvr2: 80, pvr3: 20, pvr4: 80, q1: 20, lq2: 80, pp: 80, pu1: 70, pu2: 90, me: 79, fe: 34 }],
+      ['23-32962', 'Martinez, John James Q.', {}],
+      ['23-33445', 'Casas, Russell Jun R.', {}],
+      ['23-31670', 'Saguit, Rieven Earl E.', {}],
+      ['23-34909', 'La Rosa, Jimyell Benedict A.', {}],
+    ];
+    for (const [sr, n, s] of roster1) insS.run(c1, sr, n, JSON.stringify(s));
+    const c2 = insC.run('CPT 112', 'CPET 1202', 'Computer Programming', 'Mhel V. Anacio', '2nd Semester, AY 2025–2026', 'TTh 13:00–14:30', '#2563eb', cfg).lastInsertRowid;
+    for (const [sr, n] of [['23-33445', 'Casas, Russell Jun R.'], ['23-31670', 'Saguit, Rieven Earl E.']]) insS.run(c2, sr, n, '{}');
+    logActivity(null, 'Workspace created', 'Imported CPET 1201 and CPET 1202 class records');
   }
 }
+seed();
 
-module.exports = { pool, initSchema, nextItemId, nextSaleId };
+// purge expired sessions on boot
+db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());

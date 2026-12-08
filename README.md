@@ -1,108 +1,56 @@
-# TinDARhan
+# Spartan Grading System
 
-Point-of-sale system for the DAR Batangas ARBO shop, with a Node.js +
-Express backend and a PostgreSQL database, built for multiple devices to
-share the same live inventory, sales, and settings.
+A modern, web-based class record and grading platform — the web edition of the
+original Tkinter desktop app (`gradingsystem.py` / `login.py`).
 
-## Default login
+## Features
 
-| Username | Password  |
-|----------|-----------|
-| `DAR`    | `TINDAHAN` |
+- **Spreadsheet-style gradebook** with sticky headers and columns, keyboard
+  navigation (arrows / Enter), live computation and autosave
+- **Configurable grading scheme** per class: categories, weights, items, max
+  scores, exam transmutation (`score ÷ max × 62.5 + 37.5`), passing mark
+- **Projected grades** while scores are incomplete, or "blank = 0" mode at end of term
+- **Student report** drawer: final %, grade equivalent, rank, category breakdown,
+  and the average a student needs on the remaining items to pass
+- **Insights**: grade spread, category performance, item difficulty, top performers,
+  intervention list
+- **Dashboard** across all classes with at-risk students and an activity feed
+- **Excel import/export** (also imports the legacy `student_grades.xlsx` with scores),
+  printable class record / PDF
+- Users & roles, password management, light/dark mode, `Ctrl+K` search
 
-Change this after your first login by updating the row in the `users`
-table (or ask for a "change password" feature to be added).
+## Default grading scheme
 
-## Running locally
+| Group | Category | Weight |
+|---|---|---|
+| Performance Task (30%) | Activities A1–A3 | 12.5% |
+| | Video Reports PVR1–PVR4 | 12.5% |
+| | Long Quiz Q1, LQ2 | 5% |
+| Final Project (40%) | PP, PU1, PU2 | 40% |
+| Major Exams (30%) | Midterm (/80, transmuted) | 15% |
+| | Final (/80, transmuted) | 15% |
+
+Equivalent: 98–100 → 1.00, 94–97 → 1.25, 90–93 → 1.50, 88–89 → 1.75, 85–87 → 2.00,
+83–84 → 2.25, 80–82 → 2.50, 78–79 → 2.75, 75–77 → 3.00, below 75 → 5.00
+(percent rounded to a whole number first).
+
+## Default accounts
+
+`james`, `russell`, `rieven` — the password is the same as the username.
+**Change them after the first sign-in** (Settings → Password).
+
+## Run locally
 
 ```bash
 npm install
-cp .env.example .env
-# edit .env and set DATABASE_URL to a local PostgreSQL connection string
-npm start
+npm start        # http://localhost:3000
+npm test
 ```
 
-The app will be available at `http://localhost:3000`.
+Requires Node.js 22.13+ (uses the built-in `node:sqlite`). Data is stored in
+`$DATA_DIR/grading.db` (`/data` on Railway, `./data` locally).
 
-## Deploying on Railway
+## Deploy (Railway)
 
-1. Create a new Railway project and deploy this repository as a service.
-2. In the **same project**, click "New" -> "Database" -> "Add PostgreSQL".
-   Railway automatically injects `DATABASE_URL` into every other service
-   in the same project — you do not need to copy/paste it yourself.
-3. Redeploy the app service if it was already running before the
-   database was added, so it picks up the new environment variable.
-4. On first boot, the app creates all tables automatically and seeds:
-   - the default `DAR` / `TINDAHAN` login,
-   - 12 starter inventory items with sample ARBO farm names.
-
-If you see `[FATAL] DATABASE_URL is not set` in the logs, the PostgreSQL
-service is either missing or not in the same Railway project as the app.
-
-## GCash QR code
-
-From the sidebar, click **GCash QR Code** to upload a photo/screenshot of
-your shop's GCash QR. It's stored in the database (not on disk), so every
-device sees the same QR immediately. It automatically appears at checkout
-whenever "GCash" is selected as the payment method.
-
-## Pay Later (Utang)
-
-Selecting **Pay Later (Utang)** at checkout only requires the customer's
-name — no amount-paid entry. The sale is recorded as unsettled. On the
-Sales Reports page, click **Mark Paid** next to a pending Pay Later sale
-once the customer settles their balance; this can be undone with the undo
-button next to a paid entry if it was marked by mistake.
-
-## Sales Reports export
-
-**Export Excel** on the Sales Reports page produces a `.xlsx` workbook
-built to match the official DAR Sales & Inventory Report form exactly —
-same sheet names, headings, cell borders, merged signature blocks, and
-column widths, with every amount formatted with 2 decimal places
-(₱#,##0.00):
-
-1. **Product Inv** — ARBO name, product name, unit price, beginning
-   inventory, units sold, and ending inventory, with a bordered table and
-   a highlighted grand-total row.
-2. **Daily Sales** — one row per product sold, an end-of-day totals row,
-   and the Cash Flow / Sales Monitoring section (Opening Cash, Cash
-   Sales, GCash Sales, Expected Closing Cash, Cash Over/Short) with the
-   same formulas as the paper form.
-3. **Sales Summary** — total sales per day of the week for the selected
-   date range.
-
-The export is built client-side with [ExcelJS](https://github.com/exceljs/exceljs)
-(loaded from a CDN), which writes real borders, bold headers, and number
-formats into the file — not just plain values — so it opens looking like
-a finished form rather than a raw data dump.
-
-## Danger Zone
-
-The Sales Reports page has a **Delete All Reports** action that
-permanently clears sales history and resets receipt numbering. It
-requires typing `DELETE` to confirm, and the server independently
-verifies the same confirmation phrase before performing the deletion.
-
-## API summary
-
-| Method | Route                        | Description                          |
-|--------|------------------------------|---------------------------------------|
-| GET    | `/api/items`                 | List inventory items                  |
-| POST   | `/api/items`                 | Add an item                           |
-| PUT    | `/api/items/:id`             | Update an item                        |
-| DELETE | `/api/items/:id`             | Delete an item                        |
-| GET    | `/api/sales`                 | List sales (optional `from`/`to`)     |
-| POST   | `/api/sales`                 | Record a new sale                     |
-| DELETE | `/api/sales`                 | Delete all sales (`{confirm:"DELETE"}`)|
-| POST   | `/api/sales/:id/settle`      | Mark a Pay Later sale as paid         |
-| POST   | `/api/sales/:id/unsettle`    | Revert a Pay Later sale to pending    |
-| GET    | `/api/settings/:key`         | Read a setting (e.g. `gcash_qr`)      |
-| PUT    | `/api/settings/:key`         | Write a setting                       |
-| POST   | `/api/login`                 | Verify username/password              |
-
-## Live sync
-
-Every connected device polls the server every 6 seconds while its tab is
-visible and the user is logged in, so a sale, item change, or Pay Later
-settlement made on one device shows up on all the others shortly after.
+The repo ships a `Dockerfile` and `railway.json`. Attach a volume at `/data` so
+the database survives redeploys.
