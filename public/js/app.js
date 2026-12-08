@@ -141,10 +141,10 @@ function renderLogin() {
         <p class="lead">Welcome back, Spartan. Sign in to manage your class records.</p>
         <div id="login-err"></div>
         <label class="field"><span>Username</span>
-          <div class="input-group">${icon('user')}<input class="input" name="username" autocomplete="username" required autofocus /></div>
+          <div class="input-group">${icon('user')}<input class="input" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required autofocus /></div>
         </label>
         <label class="field"><span>Password</span>
-          <div class="input-group">${icon('lock')}<input class="input" name="password" type="password" autocomplete="current-password" required />
+          <div class="input-group">${icon('lock')}<input class="input" name="password" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" required />
             <button type="button" class="pw-toggle" aria-label="Show password">${icon('eye')}</button></div>
         </label>
         <button class="btn btn-login" type="submit">Log in ${icon('chevron')}</button>
